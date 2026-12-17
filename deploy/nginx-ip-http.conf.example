@@ -1,0 +1,14 @@
+server {
+    listen 80;
+    server_name PUBLIC_IP;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root /var/www/planner-acme;
+        default_type text/plain;
+        try_files $uri =404;
+    }
+
+    location / {
+        return 301 https://PUBLIC_IP:8443$request_uri;
+    }
+}

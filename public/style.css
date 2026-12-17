@@ -1,0 +1,81 @@
+﻿* { box-sizing: border-box }
+:root { font: 16px system-ui, sans-serif; color: #172b26; background: #f5f6f1; }
+body { margin: 0 }
+button, input { font: inherit }
+button { cursor: pointer; border: 1px solid #d5ded5; border-radius: 9px; background: white; color: inherit; padding: .6rem .85rem }
+button:hover { background: #edf4ee }
+button:focus-visible, input:focus-visible { outline: 2px solid #147c65; outline-offset: 3px }
+.top { background: #172b26; color: white; display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .85rem clamp(1rem, 4vw, 3rem) }
+.brand { display: flex; align-items: center; gap: .5rem; font-weight: 700 }
+.brand img { width: 34px; border-radius: 8px }
+.primary { background: #146b55; color: white; border-color: transparent; font-weight: 650 }
+.primary:hover { background: #105341 }
+.top .primary { background: #dcf4e3; color: #172b26 }
+main { max-width: 1680px; margin: auto; padding: clamp(1rem, 4vw, 3rem) }
+.toolbar { display: flex; justify-content: space-between; align-items: end; gap: 1rem; flex-wrap: wrap }
+h1 { margin: 0; font-size: clamp(1.75rem, 4vw, 3rem); letter-spacing: -.05em }
+#range { margin: .4rem 0 0; color: #4a6257 }
+.nav { display: flex; gap: .4rem }
+.nav button { min-width: 44px }
+ul { padding: 0; margin: 0; list-style: none }
+.card { display: flex; align-items: center; gap: .35rem; padding: .3rem; margin-bottom: .45rem; border: 1px solid #dce5db; border-radius: 9px; background: white }
+.card input { flex: none; width: 17px; height: 17px; accent-color: #146b55 }
+.task-title { min-width: 0; flex: 1; text-align: left; overflow-wrap: anywhere; border: 0; padding: .25rem 0; font-size: .9rem }
+.done .task-title { text-decoration: line-through; color: #50675b }
+.copy { border: 0; color: #315d4e; padding: .35rem; min-width: 32px }
+.add { width: 100%; background: transparent; border-style: dashed; font-size: .9rem }
+dialog { width: min(94vw, 440px); border: 1px solid #dce5db; border-radius: 16px; padding: 1.25rem; color: inherit }
+dialog::backdrop { background: #11251ec0 }
+dialog h2 { margin-top: 0 }
+label { display: grid; gap: .35rem; margin-bottom: .8rem }
+label input { width: 100%; padding: .65rem; border: 1px solid #acbfb3; border-radius: 8px }
+.actions { display: flex; flex-wrap: wrap; gap: .4rem; justify-content: end }
+.danger { margin-right: auto; color: #a22b27 }
+#status, #form-error { color: #962923 }
+#status:empty, #form-error:empty { display: none }
+.inbox { margin-top: 1.25rem; padding: .8rem; border: 1px solid #d5ded5; border-radius: 12px; background: #edf0e9; }
+.inbox ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: .45rem; }
+.inbox-entry { margin-bottom: .75rem; }
+.inbox-entry div { display: flex; flex-wrap: wrap; gap: .45rem; }
+.inbox-entry input { flex: 1 1 12rem; min-width: 0; padding: .6rem; border: 1px solid #acbfb3; border-radius: 9px; }
+.inbox-entry [role="alert"] { color: #962923; margin: .4rem 0 0; }
+.card button { background: transparent; }
+.card button:hover { background: #ffffff65; }
+.color-preview { padding: .55rem; margin: 0; }
+label select { font: inherit; color: inherit; padding: .55rem; background: white; border: 1px solid #acbfb3; border-radius: 8px; }
+.card[data-color="blue"] { border-inline-start: 4px solid #3475bd; background: #d6e8ff; }
+.card[data-color="green"] { border-inline-start: 4px solid #328257; background: #d2f0db; }
+.card[data-color="purple"] { border-inline-start: 4px solid #8750b2; background: #ebdcfa; }
+.card[data-color="orange"] { border-inline-start: 4px solid #b76115; background: #ffe3c3; }
+.card[data-color="red"] { border-inline-start: 4px solid #bc4545; background: #ffdddd; }
+
+.time-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.task-time { display: block; font-size: .75rem; font-weight: 650; color: #315d4e; }
+.timeline { margin-top: 1.5rem; }
+.timeline-scroll { max-height: 65vh; overflow: auto; border: 1px solid #d5ded5; border-radius: 12px; background: white; }
+.timeline-grid { display: grid; grid-template-columns: 4.5rem repeat(7, minmax(120px, 1fr)); min-width: 920px; position: relative; }
+.timeline-day { min-width: 0; border-left: 1px solid #d5ded5; }
+.timeline-hours { position: sticky; left: 0; z-index: 4; background: #f5f6f1; }
+.timeline-hours span { display: block; height: var(--hour); padding: 0 .35rem; font-size: .8rem; }
+.timeline-lane { position: relative; height: var(--grid-height); background: repeating-linear-gradient(to bottom, #dce5db 0 1px, transparent 1px var(--hour)); }
+.time-card { position: absolute; top: var(--top); height: var(--height); inset-inline: .2rem; z-index: 1; margin: 0; padding: 0 .25rem; align-items: flex-start; overflow: hidden; }
+.time-card:hover, .time-card:focus-within { z-index: 2; }
+.time-card .task-title { font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0; }
+.time-card .task-title span { font-weight: 650; }
+.resize-task { position: absolute; inset: auto 0 0; height: 8px; cursor: ns-resize; touch-action: none; }
+.resize-task::after { content: ''; display: block; width: 20px; height: 3px; margin: 3px auto 0; border-radius: 3px; background: #446358; }
+
+.calendar-header, .calendar-corner { position: sticky; top: 0; z-index: 3; background: #edf0e9; border-bottom: 1px solid #aebfb4; }
+.calendar-header { min-width: 0; border-left: 1px solid #aebfb4; padding: .35rem; }
+.calendar-header h2, .inbox h2 { margin: 0 0 .45rem; font-size: .9rem; }
+.calendar-header h2 { padding: .25rem; }
+.calendar-corner { left: 0; z-index: 5; padding: .65rem .3rem; font-size: .75rem; align-content: end; }
+.calendar-header.current-day { background: #d8ede0; }
+.timeline-day.current-day { background: #f0f8f2; }
+.timeline-day { border-left-color: #b6c8bc; }
+.all-day ul { max-height: 7rem; overflow: auto; }
+.all-day .card { margin-bottom: .25rem; }
+.all-day .add { padding: .2rem .3rem; }
+.task-completion { display: flex; align-items: center; }
+.task-completion input { width: auto; accent-color: #146b55; }
+@media (max-width: 480px) { .inbox .copy { min-height: 44px; } }

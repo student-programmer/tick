@@ -1,0 +1,8 @@
+data/
+.env
+.git
+
+node_modules/
+.npm-cache/
+public/app.js
+public/app.dev.js

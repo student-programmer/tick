@@ -1,0 +1,12 @@
+services:
+  planner:
+    build: .
+    restart: unless-stopped
+    environment:
+      APP_PASSWORD: ${APP_PASSWORD:?Set APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${PLANNER_PORT:-3100}:3000"
+    volumes:
+      - planner-data:/data
+volumes:
+  planner-data:

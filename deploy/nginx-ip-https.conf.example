@@ -1,0 +1,14 @@
+server {
+    listen 8443 ssl default_server;
+    server_name PUBLIC_IP;
+
+    ssl_certificate /etc/letsencrypt/live/planner-ip/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/planner-ip/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    location / {
+        proxy_pass http://127.0.0.1:3100;
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-Proto https;
+    }
+}
