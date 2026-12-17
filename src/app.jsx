@@ -1,5 +1,6 @@
 ﻿import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
+import { createPortal } from 'react-dom';
 const formatter = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric' });
 const weekday = new Intl.DateTimeFormat('ru', { weekday: 'short' });
 const shortDate = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' });
@@ -18,6 +19,10 @@ async function api(path, method = 'GET', data) {
     headers: data ? { 'Content-Type': 'application/json' } : {},
     body: data ? JSON.stringify(data) : undefined
   });
+  if (response.status === 401) {
+    window.location.replace("/login");
+    throw Error("Требуется вход");
+  }
   const result = await response.json();
   if (!response.ok) throw Error(result.error);
   return result;
@@ -125,17 +130,85 @@ function InboxEntry({ reload }) {
   </form>;
 }
 
+function MoveHandle({ task, update }) {
+  const gesture = useRef(null);
+  const [position, setPosition] = useState(null);
+
+  useEffect(() => () => cancelAnimationFrame(gesture.current?.frame), []);
+
+  function scrollAtEdge() {
+    const current = gesture.current;
+    if (!current) return;
+    const { x, y } = current;
+    const scroller = document.elementFromPoint(x, y)?.closest('.timeline-scroll');
+    const bounds = scroller?.getBoundingClientRect();
+    const header = scroller?.querySelector('.calendar-header:not(.mobile-hidden)')?.getBoundingClientRect();
+    const canScrollGrid = bounds && y > (header?.bottom ?? bounds.top);
+    if (y < 64) window.scrollBy(0, -12);
+    else if (y > window.innerHeight - 64 && (!canScrollGrid || bounds.bottom > window.innerHeight)) {
+      window.scrollBy(0, 12);
+    } else if (canScrollGrid) {
+      if (y < (header?.bottom ?? bounds.top) + 32) scroller.scrollTop -= 12;
+      else if (y > bounds.bottom - 42) scroller.scrollTop += 12;
+    }
+    current.frame = requestAnimationFrame(scrollAtEdge);
+  }
+
+  function finish(event, commit) {
+    const current = gesture.current;
+    if (!current || event.pointerId !== current.id) return;
+    cancelAnimationFrame(current.frame);
+    gesture.current = null;
+    setPosition(null);
+    if (!commit || !current.moved) return;
+    const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('[data-drop-day]');
+    if (!target) return;
+    const day = target.dataset.dropDay;
+    if (target.classList.contains('timeline-lane')) {
+      update(task, timelineSlot(task, day, event.clientY, target));
+    } else if (day !== task.day || task.start_min != null) {
+      update(task, { day, start_min: null, end_min: null });
+    }
+  }
+
+  return <>
+    <button type="button" className="move-handle" aria-label={'Перетащить: ' + task.title}
+      onPointerDown={event => {
+        if (event.pointerType === 'mouse' || !event.isPrimary) return;
+        event.preventDefault();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        gesture.current = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+      }}
+      onPointerMove={event => {
+        const current = gesture.current;
+        if (!current || current.id !== event.pointerId) return;
+        if (!current.moved && Math.hypot(event.clientX - current.x, event.clientY - current.y) < 6) return;
+        current.x = event.clientX;
+        current.y = event.clientY;
+        if (!current.moved) {
+          current.moved = true;
+          current.frame = requestAnimationFrame(scrollAtEdge);
+        }
+        setPosition({ left: current.x, top: current.y });
+      }}
+      onPointerUp={event => finish(event, true)}
+      onPointerCancel={event => finish(event, false)}
+      onLostPointerCapture={event => finish(event, false)}>⠿</button>
+    {position && createPortal(<span className="drag-preview" style={position} aria-hidden="true">{task.title}</span>, document.body)}
+  </>;
+}
+
 function DayColumn({ date, today, tasks, open, update, drag, reload }) {
   const day = date ? dateKey(date) : "";
-  return <section className={date ? 'all-day' : 'inbox'}
+  return <section className={date ? 'all-day' : 'inbox'} data-drop-day={day}
     onDragOver={event => {
-      if (drag.current && drag.current.day !== day) event.preventDefault();
+      if (drag.current && (drag.current.day !== day || drag.current.start_min != null)) event.preventDefault();
     }}
     onDrop={event => {
       event.preventDefault();
       const task = drag.current;
       drag.current = null;
-      if (task && task.day !== day) update(task, { day, start_min: null, end_min: null });
+      if (task && (task.day !== day || task.start_min != null)) update(task, { day, start_min: null, end_min: null });
     }}>
     {!date && <h2 aria-current={day === today ? 'date' : undefined}>{date ? weekday.format(date) + " · " + shortDate.format(date) : "Без даты"}</h2>}
     {!date && <InboxEntry reload={reload}/>}
@@ -149,6 +222,7 @@ function DayColumn({ date, today, tasks, open, update, drag, reload }) {
       <input type="checkbox" checked={Boolean(task.done)} aria-label={'Отметить выполнение: ' + task.title}
         onChange={event => update(task, { done: event.target.checked })}/>
       <button className="task-title" onClick={() => open({ mode: 'edit', day, task })}>{task.start_min != null && <small className="task-time">{clock(task.start_min)}–{clock(task.end_min)}</small>}{task.title}</button>
+      <MoveHandle task={task} update={update}/>
       {!date && <button className="copy" onClick={() => open({ mode: "edit", day: today, task })}>Назначить</button>}
       <button className="copy" title="Копировать на другую дату" aria-label={'Копировать на другую дату: ' + task.title}
         onClick={() => open({ mode: 'copy', day: day ? dateKey(addDays(date, 1)) : today, task })}>⧉</button>
@@ -160,6 +234,13 @@ function DayColumn({ date, today, tasks, open, update, drag, reload }) {
 const HOUR_HEIGHT = 64;
 const GRID_HEIGHT = 24 * HOUR_HEIGHT;
 const snapped = value => Math.round(value / 15) * 15;
+
+function timelineSlot(task, day, clientY, lane) {
+  const duration = task.start_min == null ? 60 : task.end_min - task.start_min;
+  const y = clientY - lane.getBoundingClientRect().top - (task.offset ?? 0);
+  const start = Math.max(0, Math.min(1440 - duration, snapped(y / HOUR_HEIGHT * 60)));
+  return { day, start_min: start, end_min: start + duration };
+}
 
 function TimelineCard({ task, open, update, drag, lane }) {
   const [preview, setPreview] = useState(null);
@@ -177,18 +258,21 @@ function TimelineCard({ task, open, update, drag, lane }) {
       aria-label={task.title + ', ' + clock(task.start_min) + '–' + clock(end)}>
       <span>{clock(task.start_min)}–{clock(end)}</span> {task.title}
     </button>
+    <MoveHandle task={task} update={update}/>
     <div className="resize-task" aria-hidden="true" onPointerDown={event => {
       event.preventDefault();
       event.stopPropagation();
-      resize.current = end;
+      resize.current = { end, pointerY: event.clientY, laneTop: lane.current.getBoundingClientRect().top };
       event.currentTarget.setPointerCapture(event.pointerId);
     }} onPointerMove={event => {
       if (resize.current === null) return;
-      resize.current = Math.min(1440, Math.max(task.start_min + 15,
-        snapped((event.clientY - lane.current.getBoundingClientRect().top) / HOUR_HEIGHT * 60)));
-      setPreview(resize.current);
+      const { end, pointerY, laneTop } = resize.current;
+      const delta = event.clientY - pointerY + laneTop - lane.current.getBoundingClientRect().top;
+      const next = Math.min(1440, Math.max(task.start_min + 15, end + snapped(delta / HOUR_HEIGHT * 60)));
+      resize.current.next = next;
+      setPreview(next);
     }} onLostPointerCapture={() => {
-      const updated = resize.current;
+      const updated = resize.current?.next ?? null;
       resize.current = null;
       setPreview(null);
       if (updated !== null && updated !== task.end_min) update(task, { end_min: updated });
@@ -196,32 +280,34 @@ function TimelineCard({ task, open, update, drag, lane }) {
   </article>;
 }
 
-function TimelineDay({ day, tasks, open, update, drag, today }) {
+function TimelineDay({ day, tasks, open, update, drag, today, selected }) {
   const lane = useRef(null);
-  return <div className={day === today ? "timeline-day current-day" : "timeline-day"}>
-    <div ref={lane} className="timeline-lane" onDoubleClick={event => {
-      if (event.target !== lane.current) return;
-      const start = Math.min(1425, Math.max(0,
-        snapped((event.clientY - lane.current.getBoundingClientRect().top) / HOUR_HEIGHT * 60)));
-      open({ mode: 'create', day, task: { start_min: start, end_min: Math.min(1440, start + 60) } });
+  return <div className={["timeline-day", day === today && "current-day", !selected && "mobile-hidden"].filter(Boolean).join(" ")}>
+    <div ref={lane} className="timeline-lane" data-drop-day={day} onClick={event => {
+      if (window.matchMedia("(max-width: 720px)").matches) createAt(event);
+    }} onDoubleClick={event => {
+      if (!window.matchMedia("(max-width: 720px)").matches) createAt(event);
     }} onDragOver={event => {
       if (drag.current) event.preventDefault();
     }} onDrop={event => {
       event.preventDefault();
       const task = drag.current;
       drag.current = null;
-      if (!task) return;
-      const duration = task.start_min == null ? 60 : task.end_min - task.start_min;
-      const y = event.clientY - lane.current.getBoundingClientRect().top - (task.offset ?? 0);
-      const start = Math.max(0, Math.min(1440 - duration, snapped(y / HOUR_HEIGHT * 60)));
-      update(task, { day, start_min: start, end_min: start + duration });
+      if (task) update(task, timelineSlot(task, day, event.clientY, lane.current));
     }}>
       {tasks.map(task => <TimelineCard key={task.id} task={task} open={open} update={update} drag={drag} lane={lane}/>)}
     </div>
   </div>;
+
+  function createAt(event) {
+      if (event.target !== lane.current) return;
+      const start = Math.min(1425, Math.max(0,
+        snapped((event.clientY - lane.current.getBoundingClientRect().top) / HOUR_HEIGHT * 60)));
+      open({ mode: 'create', day, task: { start_min: start, end_min: Math.min(1440, start + 60) } });
+  }
 }
 
-function Timeline({ week, today, tasks, open, update, drag }) {
+function Timeline({ week, today, tasks, open, update, drag, selected, selectDay }) {
   const scroller = useRef(null);
   const dates = Array.from({ length: 7 }, (_, index) => addDays(week, index));
   useEffect(() => {
@@ -233,12 +319,20 @@ function Timeline({ week, today, tasks, open, update, drag }) {
     }
   }, []);
   return <section className="timeline" aria-label="Недельный календарь">
+    <nav className="mobile-days" aria-label="День недели">
+      {dates.map(date => {
+        const day = dateKey(date);
+        return <button key={day} aria-pressed={day === selected} aria-label={formatter.format(date)} onClick={() => selectDay(day)}>
+          <span>{weekday.format(date)}</span><strong>{date.getDate()}</strong>
+        </button>;
+      })}
+    </nav>
     <div className="timeline-scroll" ref={scroller}>
       <div className="timeline-grid" style={{ '--hour': HOUR_HEIGHT + 'px', '--grid-height': GRID_HEIGHT + 'px' }}>
         <div className="calendar-corner">Весь день</div>
         {dates.map(date => {
           const day = dateKey(date);
-          return <div key={day} className={day === today ? 'calendar-header current-day' : 'calendar-header'}
+          return <div key={day} className={["calendar-header", day === today && "current-day", day !== selected && "mobile-hidden"].filter(Boolean).join(" ")}
             aria-current={day === today ? 'date' : undefined}>
             <h2>{weekday.format(date)} · {shortDate.format(date)}</h2>
             <DayColumn date={date} today={today} tasks={tasks.filter(task => task.day === day && task.start_min == null)}
@@ -250,7 +344,7 @@ function Timeline({ week, today, tasks, open, update, drag }) {
         </div>
         {dates.map(date => {
           const day = dateKey(date);
-          return <TimelineDay key={day} day={day} today={today} tasks={tasks.filter(task => task.day === day && task.start_min != null)}
+          return <TimelineDay key={day} day={day} today={today} selected={day === selected} tasks={tasks.filter(task => task.day === day && task.start_min != null)}
             open={open} update={update} drag={drag}/>;
         })}
       </div>
@@ -260,6 +354,7 @@ function Timeline({ week, today, tasks, open, update, drag }) {
 
 function App() {
   const [start, setStart] = useState(() => dateKey(monday(new Date())));
+  const [selectedDay, selectDay] = useState(() => dateKey(new Date()));
   const [data, setData] = useState(null);
   const [status, setStatus] = useState('');
   const [editor, setEditor] = useState(null);
@@ -268,6 +363,7 @@ function App() {
   const week = fromKey(start);
   const end = dateKey(addDays(week, 6));
   const today = dateKey(new Date());
+  const activeDay = selectedDay >= start && selectedDay <= end ? selectedDay : start;
   const tasks = data?.start === start ? data.tasks : [];
   const reload = () => setRefresh(value => value + 1);
 
@@ -299,27 +395,30 @@ function App() {
   return <>
     <header className="top">
       <div className="brand"><img src="/icon-192.png" alt=""/> Моя неделя</div>
-      <button className="primary" onClick={() => setEditor({ mode: 'create', day: today >= start && today <= end ? today : start })}>＋ Новая задача</button>
+      <button className="primary" onClick={() => setEditor({ mode: 'create', day: activeDay })}>＋ Новая задача</button>
     </header>
     <main>
       <section className="toolbar" aria-label="Выбор недели">
         <div><h1>План на неделю</h1><p id="range">{formatter.formatRange(week, fromKey(end))}</p></div>
         <div className="nav">
           <button aria-label="Предыдущая неделя" onClick={() => setStart(dateKey(addDays(week, -7)))}>‹</button>
-          <button onClick={() => setStart(dateKey(monday(new Date())))}>Сегодня</button>
+          <button onClick={() => { setStart(dateKey(monday(new Date()))); selectDay(today); }}>Сегодня</button>
           <button aria-label="Следующая неделя" onClick={() => setStart(dateKey(addDays(week, 7)))}>›</button>
         </div>
       </section>
       <p id="status" role="status">{status}</p>
       <DayColumn today={today} tasks={tasks.filter(task => !task.day)} reload={reload} open={setEditor} update={update} drag={drag}/>
-      <Timeline week={week} today={today} tasks={tasks} open={setEditor} update={update} drag={drag}/>
+      <Timeline week={week} today={today} selected={activeDay} selectDay={selectDay} tasks={tasks} open={setEditor} update={update} drag={drag}/>
     </main>
     {editor && <TaskEditor key={editor.mode} editor={editor} close={() => setEditor(null)}
       copy={() => setEditor({ ...editor, mode: 'copy', day: editor.day ? dateKey(addDays(fromKey(editor.day), 1)) : today })}
       save={async task => {
         if (editor.mode === 'edit') await api('/' + editor.task.id, 'PUT', task);
         else await api('', 'POST', task);
-        if (task.day) setStart(dateKey(monday(fromKey(task.day))));
+        if (task.day) {
+          setStart(dateKey(monday(fromKey(task.day))));
+          selectDay(task.day);
+        }
         reload();
       }}
       remove={async () => {
@@ -331,6 +430,9 @@ function App() {
 
 createRoot(document.getElementById('root')).render(<App/>);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(console.error);
+
+
+
 
 
 

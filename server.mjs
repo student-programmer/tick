@@ -2,7 +2,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 const path = process.env.DB_PATH || 'data/week.sqlite';
 const password = process.env.APP_PASSWORD;
@@ -37,6 +37,39 @@ const assets = {
 };
 const hash = value => createHash('sha256').update(value).digest();
 const credential = password && hash('Basic ' + Buffer.from('planner:' + password).toString('base64'));
+const sessionAge = 30 * 24 * 60 * 60;
+const cookieName = '__Host-planner_session';
+let sessionKey;
+if (password) {
+  db.exec('CREATE TABLE IF NOT EXISTS auth_settings (id INTEGER PRIMARY KEY CHECK(id=1), secret TEXT NOT NULL)');
+  db.prepare('INSERT OR IGNORE INTO auth_settings (id,secret) VALUES (1,?)').run(randomBytes(32).toString('hex'));
+  const { secret } = db.prepare('SELECT secret FROM auth_settings WHERE id=1').get();
+  sessionKey = createHmac('sha256', Buffer.from(secret, 'hex')).update(password).digest();
+}
+
+function signature(payload) {
+  return createHmac('sha256', sessionKey).update(payload).digest('base64url');
+}
+
+function hasSession(cookies = '') {
+  const match = /(?:^|;\s*)__Host-planner_session=(\d+)\.([\w-]{43})\.([\w-]{43})(?:;|$)/.exec(cookies);
+  if (!match) return false;
+  const [, expires, nonce, proof] = match;
+  return Number(expires) > Math.floor(Date.now() / 1000) &&
+    timingSafeEqual(Buffer.from(proof), Buffer.from(signature(expires + '.' + nonce)));
+}
+
+async function readBody(req) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req.iterator({ destroyOnReturn: false })) {
+    size += chunk.length;
+    if (size > 8192) return null;
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
 function validDay(day) {
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return false;
   const date = new Date(day);
@@ -51,12 +84,38 @@ http.createServer(async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Content-Security-Policy', "default-src 'self'; style-src-attr 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'");
-  if (credential && !timingSafeEqual(hash(req.headers.authorization || ''), credential)) {
-    res.setHeader('WWW-Authenticate', 'Basic realm="Week planner", charset="UTF-8"');
-    return reply(401, { error: 'Требуется вход' });
-  }
+  const redirect = location => { res.writeHead(303, { Location: location }); res.end(); };
   try {
     const url = new URL(req.url, 'http://localhost');
+    if (url.pathname === '/login' && req.method === 'GET') {
+      if (!credential || hasSession(req.headers.cookie)) return redirect('/');
+      const page = readFileSync(new URL('public/login.html', import.meta.url), 'utf8');
+      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
+      return res.end(page.replace('<!-- login error -->',
+        url.searchParams.has('error') ? '<p class="login-error" role="alert">Проверьте логин и пароль.</p>' : ''));
+    }
+    if (url.pathname === '/login' && req.method === 'POST' && credential) {
+      if (!/^application\/x-www-form-urlencoded(?:;|$)/i.test(req.headers['content-type'] || '')) return reply(415, {});
+      if (req.headers['sec-fetch-site'] === 'cross-site') return reply(403, {});
+      const body = await readBody(req);
+      if (body === null) {
+        res.setHeader('Connection', 'close');
+        return reply(413, { error: 'Запрос слишком большой' });
+      }
+      const fields = new URLSearchParams(body);
+      const supplied = Buffer.from((fields.get('username') ?? '') + ':' + (fields.get('password') ?? '')).toString('base64');
+      if (!timingSafeEqual(hash('Basic ' + supplied), credential)) return redirect('/login?error=1');
+      const payload = (Math.floor(Date.now() / 1000) + sessionAge) + '.' + randomBytes(32).toString('base64url');
+      res.setHeader('Set-Cookie', cookieName + '=' + payload + '.' + signature(payload) +
+        '; Path=/; Max-Age=' + sessionAge + '; HttpOnly; Secure; SameSite=Lax');
+      return redirect('/');
+    }
+    const publicAsset = req.method === 'GET' && ['/style.css', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/sw.js'].includes(url.pathname);
+    if (credential && !publicAsset && !hasSession(req.headers.cookie) &&
+        !timingSafeEqual(hash(req.headers.authorization || ''), credential)) {
+      if (req.method === 'GET' && url.pathname === '/') return redirect('/login');
+      return reply(401, { error: 'Требуется вход' });
+    }
     if (req.method === 'GET' && Object.hasOwn(assets, url.pathname)) {
       const [file, type] = assets[url.pathname];
       const bytes = readFileSync(new URL('public/' + file, import.meta.url));
@@ -81,18 +140,13 @@ http.createServer(async (req, res) => {
       if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
         return reply(415, { error: 'Ожидается JSON' });
       }
-      const chunks = [];
-      let size = 0;
-      for await (const chunk of req.iterator({ destroyOnReturn: false })) {
-        size += chunk.length;
-        if (size > 8192) {
-          res.setHeader('Connection', 'close');
-          return reply(413, { error: 'Запрос слишком большой' });
-        }
-        chunks.push(chunk);
+      const body = await readBody(req);
+      if (body === null) {
+        res.setHeader('Connection', 'close');
+        return reply(413, { error: 'Запрос слишком большой' });
       }
       let data;
-      try { data = JSON.parse(Buffer.concat(chunks)); } catch {}
+      try { data = JSON.parse(body); } catch {}
       const title = typeof data?.title === 'string' ? data.title.trim() : '';
       const color = data?.color ?? 'none';
       if (!title || title.length > 200 || (data.day !== '' && !validDay(data.day)) || typeof data.done !== 'boolean' || !colors.has(color)) {
@@ -118,6 +172,7 @@ http.createServer(async (req, res) => {
     if (!res.headersSent) reply(500, { error: 'Ошибка сервера' });
   }
 }).listen(Number(process.env.PORT || 3000), host, () => console.log('Planner listening on ' + host + ':' + (process.env.PORT || 3000)));
+
 
 
 

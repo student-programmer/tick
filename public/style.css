@@ -79,3 +79,42 @@ label select { font: inherit; color: inherit; padding: .55rem; background: white
 .task-completion { display: flex; align-items: center; }
 .task-completion input { width: auto; accent-color: #146b55; }
 @media (max-width: 480px) { .inbox .copy { min-height: 44px; } }
+.mobile-days, .move-handle { display: none; }
+.drag-preview { position: fixed; z-index: 20; pointer-events: none; transform: translate(-50%, -125%); max-width: 13rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: .45rem .65rem; border-radius: 8px; background: #172b26; color: white; font-size: .85rem; }
+@media (max-width: 720px) {
+  main { padding: .85rem; }
+  .top { padding: .6rem .85rem; }
+  .top button, .nav button, .inbox-entry button, .actions button { min-height: 44px; }
+  .toolbar { gap: .6rem; }
+  .toolbar h1 { font-size: 1.65rem; }
+  #range { font-size: .875rem; }
+  .inbox { margin-top: .85rem; }
+  .inbox ul { grid-template-columns: 1fr; max-height: 11rem; overflow-y: auto; }
+  .inbox-entry div { flex-wrap: nowrap; }
+  .inbox-entry input { flex-basis: 0; width: 0; }
+  .inbox-entry button { padding-inline: .5rem; font-size: .85rem; }
+  .card .copy { min-height: 44px; padding-inline: .35rem; }
+  .card .task-title { min-height: 44px; }
+  .timeline { margin-top: .85rem; }
+  .mobile-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: .25rem; margin-bottom: .5rem; }
+  .mobile-days button { display: grid; justify-items: center; gap: .15rem; min-height: 48px; padding: .25rem 0; }
+  .mobile-days button span { font-size: .8rem; }
+  .mobile-days button[aria-pressed="true"] { background: #146b55; border-color: #146b55; color: white; }
+  .timeline-scroll { max-height: 68svh; overflow-x: hidden; }
+  .timeline-grid { min-width: 0; grid-template-columns: 3.25rem minmax(0, 1fr); }
+  .timeline-grid .mobile-hidden { display: none; }
+  .calendar-header h2 { font-size: .95rem; }
+  .all-day .add { min-height: 40px; }
+  .move-handle { display: inline-grid; place-items: center; flex: none; width: 40px; height: 44px; padding: 0; border: 0; font-size: 1.25rem; touch-action: none; user-select: none; -webkit-touch-callout: none; cursor: grab; }
+  .time-card .move-handle { width: 44px; height: 100%; max-height: 44px; }
+  .time-card .task-title { min-height: 0; padding: .15rem 0; }
+  .resize-task { height: min(16px, 38%); inset-inline-end: 48px; }
+  .resize-task::after { margin-top: 5px; }
+  dialog { max-height: 90svh; overflow-y: auto; }
+}
+.login-page { min-height: 100svh; display: grid; place-items: center; padding: 1rem; }
+.login-card { width: min(100%, 24rem); padding: 1.5rem; border: 1px solid #d5ded5; border-radius: 16px; background: white; }
+.login-card img { border-radius: 10px; }
+.login-card h1 { margin: .4rem 0 1.15rem; font-size: 1.65rem; }
+.login-card button { width: 100%; min-height: 44px; }
+.login-error { color: #962923; }
